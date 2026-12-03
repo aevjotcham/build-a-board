@@ -7,6 +7,7 @@ A PCPartPicker-style builder for custom mechanical keyboards. **The full plan is
 - **Launch narrow:** 60% / 65% / 75% / TKL, ANSI only, MX-style switches only (3/5-pin, hot-swap or solder), about 10–20 popular parts per category.
 - **Breadth follows proven compatibility.** A new part or layout ships only after it passes the expansion gates in `docs/PLAN.md` (complete specs, fit records, tests, sweep).
 - **The engine never returns `compatible` on missing data.** The verdicts are `compatible | incompatible | unknown`, and each one cites its basis (`rule:` / `fit:` / `community:`).
+- **No AI in verdicts.** `src/lib/compat` never calls a model. AI (in `src/server/ai/`, Phase 9+) only *suggests* specs and fit records for admin review. See "AI Assistance" in `docs/PLAN.md`.
 
 ## Stack
 Next.js 15 (App Router, Turbopack) · TypeScript · Tailwind 4 + shadcn/ui (Radix, Nova) · Drizzle ORM + Neon Postgres · Auth.js v5 (Discord, Google) · Zod · Vitest · Playwright · hosted on Vercel.

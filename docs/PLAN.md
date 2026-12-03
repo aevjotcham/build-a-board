@@ -133,6 +133,23 @@ filterCandidates(build, category, products) => Product & { verdict, reasons }[]
 - **Golden builds:** `src/lib/compat/__fixtures__/golden/*.json`. These are about 20 known-good real builds (e.g. Tofu60 + DZ60RGB + Gateron Oil Kings + Durock V2 + GMK base kit) and about 20 known-bad ones (Zoom75 PCB in a QK65 case; a 7u-bottom-row board + keycaps with no 7u spacebar). They must produce the expected verdicts.
 - **Catalog-wide sweep test:** `npm run compat:sweep` evaluates every pairwise combination in the seeded catalog. It fails on any exception, and it reports pairs that come out `unknown` so admins know where fit records are missing.
 
+## AI Assistance (outside the verdict path)
+**Principle: AI suggests, rules and verified data decide.** The engine in `src/lib/compat` never calls a model. Verdicts must be deterministic, testable, citable, instant in the browser, and never falsely `compatible`. AI is used only around the engine, and a person signs off before anything AI-produced affects a verdict.
+
+| Use | When | Human gate |
+|---|---|---|
+| **Spec extraction**: an admin pastes a vendor product URL, and AI pre-fills the category spec form (socket, stab mount, LED facing, keycap kit key lists, etc.) with source quotes per field | MVP (Phase 9) | An admin reviews and edits each field. The product still has to pass the Zod completeness gate before it becomes `ready` |
+| **Fit-record suggestions**: AI reads vendor pages and proposes `compat_fits` rows (e.g. "Tofu65 case supports KBD67 Lite PCB", with the source URL) | MVP (Phase 9) | Stored as `pending`. One-click admin confirm sets `basis=vendor`, `verified_by` |
+| **Report triage**: AI groups duplicate "didn't fit" reports, pulls out the parts involved, and points to the likely rule or missing fit record | Post-MVP | An admin confirms before any fit record is created |
+| **Plain-language explanations**: AI rewrites engine check results for beginners | Post-MVP | Never changes the verdict. The structured verdict is always shown alongside |
+| **Build assistant**: turns a request like "quiet thocky 65% under $250" into a starter build, calling `evaluate()` as a tool on every suggestion | Post-MVP | Can only recommend combinations the engine rates ✅ |
+
+Implementation notes:
+- Model calls live in `src/server/ai/`, server-only.
+- Outputs are validated against the same Zod spec schemas the admin forms use.
+- AI suggestions are stored in an `ai_suggestions` table (target entity, proposed payload, source URLs, status pending | accepted | rejected, reviewer) so every AI contribution is auditable.
+- Env var: `ANTHROPIC_API_KEY`. Use a current Claude model, checked against the docs when Phase 9 starts.
+
 ## Expansion Gates (how the catalog grows)
 - **A new product** is publishable only when:
   1. its category spec schema validates;
@@ -157,6 +174,7 @@ filterCandidates(build, category, products) => Product & { verdict, reasons }[]
 - `layouts` (id, family, standard) and `layout_options`. Seeded from `src/lib/layouts` and mirrored in TypeScript for the engine.
 - **`compat_fits`**: (product_a_id, product_b_id, relation [fits | does_not_fit], notes, source_url, basis [vendor | admin | community], verified_by, verified_at)
 - **`compat_reports`**: user-submitted fit/misfit reports with a build reference and status.
+- **`ai_suggestions`**: AI-proposed specs and fit records awaiting review (target, payload, source_urls, status, reviewed_by). Added in Phase 9.
 - `users` / `accounts` / `sessions` (Auth.js adapter, plus `role`)
 - `builds` (+ `layout_variant`), `build_items`, `build_likes`
 - `group_buys`, `group_buy_follows`
@@ -185,6 +203,7 @@ Spec schemas live in `src/lib/specs/{case,pcb,plate,switch,stabilizer,keycaps,ca
   - A fit-record editor (pick two products and record fits/doesn't fit with a source).
   - A compat-report review queue.
   - Sweep results, showing the gaps where pairs are still unknown.
+  - "Import from URL": AI pre-fills specs, plus a pending AI-suggested fit-record queue.
 
 ## Project Structure
 ```
@@ -198,6 +217,7 @@ src/
     specs/             Zod schema per category (compatCritical fields)
     affiliate.ts
   server/              server actions (builds, admin, fits, reports, follows)
+    ai/                server-only model calls (spec extraction, fit suggestions); never imported by lib/compat
 scripts/compat-sweep.ts
 drizzle/
 ```
@@ -211,7 +231,7 @@ drizzle/
 6. **Product pages + outbound links**: "Fits with" list, retailer table, `/go` redirect.
 7. **Accounts + saved builds**: save/share, gallery, fit-issue reports.
 8. **Group buy tracker**: pages, follows, stage cron, Resend email.
-9. **Admin**: CRUD, readiness checklist, fit editor, report queue, sweep dashboard.
+9. **Admin**: CRUD, readiness checklist, fit editor, report queue, sweep dashboard, and **AI-assisted data entry** (import specs from a vendor URL, AI-suggested fit records), all behind admin review.
 10. **Polish & deploy**: SEO/OG images, guides, Vercel production.
 
 **Post-MVP expansion waves**, each going through the Expansion Gates:
@@ -223,12 +243,13 @@ drizzle/
 - non-compat accessories (desk mats, wrist rests, artisans)
 - affiliate feed ingestion + price scraping
 - search
+- AI: report triage, plain-language verdict explanations, build assistant (engine as a tool)
 
 ## Vercel Specifics
 - Neon provides `DATABASE_URL` through the Marketplace integration.
 - Cron: daily `/api/cron/group-buy-stages`, protected by `CRON_SECRET`.
 - `revalidateTag` runs on admin edits to products, fits and group buys.
-- Env vars: `DATABASE_URL`, `AUTH_SECRET`, `AUTH_DISCORD_ID/SECRET`, `AUTH_GOOGLE_ID/SECRET`, `RESEND_API_KEY`, `BLOB_READ_WRITE_TOKEN`, `CRON_SECRET`.
+- Env vars: `DATABASE_URL`, `AUTH_SECRET`, `AUTH_DISCORD_ID/SECRET`, `AUTH_GOOGLE_ID/SECRET`, `RESEND_API_KEY`, `BLOB_READ_WRITE_TOKEN`, `CRON_SECRET`, `ANTHROPIC_API_KEY` (Phase 9).
 
 ## Verification
 - `npm test`: every rule's pass/fail/unknown fixtures, plus all golden builds producing their expected verdicts.
